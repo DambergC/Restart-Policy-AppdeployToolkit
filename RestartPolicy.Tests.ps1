@@ -17,6 +17,7 @@ Describe 'RestartPolicy XML configuration' {
         @{ Name = 'blank title'; Old = '<Title>Omstart av datorn</Title>'; New = '<Title> </Title>' }
         @{ Name = 'long timeout'; Old = '<DialogTimeoutSeconds>120</DialogTimeoutSeconds>'; New = '<DialogTimeoutSeconds>301</DialogTimeoutSeconds>' }
         @{ Name = 'invalid restart prompt option'; Old = '<UseToolkitRestartPrompt>true</UseToolkitRestartPrompt>'; New = '<UseToolkitRestartPrompt>yes</UseToolkitRestartPrompt>' }
+        @{ Name = 'invalid allow move option'; Old = '<AllowMove>false</AllowMove>'; New = '<AllowMove>yes</AllowMove>' }
         @{ Name = 'duplicate reminder'; Old = 'MinutesBefore="180"'; New = 'MinutesBefore="360"' }
         @{ Name = 'negative reminder'; Old = 'MinutesBefore="180"'; New = 'MinutesBefore="-1"' }
         @{ Name = 'outside last day'; Old = 'MinutesBefore="360"'; New = 'MinutesBefore="1441"' }
@@ -36,7 +37,7 @@ Describe 'RestartPolicy XML configuration' {
     }
 
     It 'resolves a relative toolkit path against the configuration directory' {
-        $script:policy.ToolkitModulePath | Should -Be (Join-Path $PSScriptRoot '..\Dependencies\PSAppDeployToolkit\4.1.8\PSAppDeployToolkit.psd1')
+        $script:policy.ToolkitModulePath | Should -Be (Join-Path $PSScriptRoot '.\Dependencies\PSAppDeployToolkit\4.1.8\PSAppDeployToolkit.psd1')
     }
 
     It 'supports the restart prompt option and defaults to false for older configurations' {
@@ -48,6 +49,17 @@ Describe 'RestartPolicy XML configuration' {
         $script:exampleXml.Replace('<UseToolkitRestartPrompt>true</UseToolkitRestartPrompt>', '') |
             Set-Content -LiteralPath $path -Encoding UTF8
         (Import-RestartPolicy -Path $path).UseToolkitRestartPrompt | Should -BeFalse
+    }
+
+    It 'supports moving reminder dialogs and defaults to false for older configurations' {
+        $script:policy.AllowMove | Should -BeFalse
+        $path = Join-Path $TestDrive 'move.xml'
+        $script:exampleXml.Replace('<AllowMove>false</AllowMove>', '<AllowMove>true</AllowMove>') |
+            Set-Content -LiteralPath $path -Encoding UTF8
+        (Import-RestartPolicy -Path $path).AllowMove | Should -BeTrue
+        $script:exampleXml.Replace('<AllowMove>false</AllowMove>', '') |
+            Set-Content -LiteralPath $path -Encoding UTF8
+        (Import-RestartPolicy -Path $path).AllowMove | Should -BeFalse
     }
 
     It 'uses configured times and text rather than hardcoded defaults' {
@@ -135,11 +147,15 @@ Describe 'RestartPolicy toolkit session bridge' {
             function script:Get-ADTEnvironmentTable { [CmdletBinding()]param() }
             function script:Show-ADTInstallationPrompt {
                 [CmdletBinding()]
-                param($Title, $Subtitle, $Message, $ButtonRightText, $Timeout, [switch]$NoExitOnTimeout)
+                param($Title, $Subtitle, $Message, $ButtonRightText, $Timeout, [switch]$NoExitOnTimeout, [switch]$AllowMove)
             }
             function script:Show-ADTInstallationRestartPrompt {
                 [CmdletBinding()]
                 param($Title, $Subtitle, $CountdownSeconds, $CountdownNoHideSeconds)
+            }
+            function script:Write-ADTLogEntry {
+                [CmdletBinding()]
+                param($Message, $Severity, $Source)
             }
         }
     }
@@ -154,6 +170,7 @@ Describe 'RestartPolicy toolkit session bridge' {
         }
         Mock Show-ADTInstallationPrompt -ModuleName RestartPolicy { $ButtonRightText }
         Mock Show-ADTInstallationRestartPrompt -ModuleName RestartPolicy {}
+        Mock Write-ADTLogEntry -ModuleName RestartPolicy {}
         $script:stage = Get-RestartPolicyStage -Policy $script:policy -BootTimeUtc $script:boot -NowUtc $script:boot.AddHours(66)
     }
 
@@ -165,6 +182,41 @@ Describe 'RestartPolicy toolkit session bridge' {
             $ButtonRightText -eq ('Jag har l' + [char]0x00e4 + 'st') -and
             $Message -match '6 timmar' -and $Timeout -eq 120 -and $NoExitOnTimeout
         }
+    }
+
+    It 'passes the optional move setting only to ordinary reminder dialogs' {
+        $policy = $script:policy.PSObject.Copy()
+        $policy.AllowMove = $true
+        Show-RestartPolicyReminder -Policy $policy -Stage $script:stage | Should -Be 'Acknowledged'
+        Should -Invoke Show-ADTInstallationPrompt -ModuleName RestartPolicy -Times 1 -Exactly -ParameterFilter { $AllowMove }
+    }
+
+    It 'logs the restart countdown before launching the toolkit prompt' {
+        $stage = Get-RestartPolicyStage -Policy $script:policy -BootTimeUtc $script:boot -NowUtc $script:boot.AddHours(71.5)
+        Mock Show-ADTInstallationRestartPrompt -ModuleName RestartPolicy {
+            Should -Invoke Write-ADTLogEntry -ModuleName RestartPolicy -Times 1 -Exactly -ParameterFilter {
+                $Severity -eq 2 -and $Message -match 'countdown: 1800 seconds' -and $Source -eq 'RestartPolicy'
+            }
+        }
+        Show-RestartPolicyReminder -Policy $script:policy -Stage $stage -ToolkitLogParameters @{ Source = 'RestartPolicy' } |
+            Should -Be 'RestartPromptReturned'
+    }
+
+    It 'does not launch the restart prompt if its warning cannot be logged' {
+        $stage = Get-RestartPolicyStage -Policy $script:policy -BootTimeUtc $script:boot -NowUtc $script:boot.AddHours(71.5)
+        Mock Write-ADTLogEntry -ModuleName RestartPolicy { throw 'log failure' }
+        { Show-RestartPolicyReminder -Policy $script:policy -Stage $stage -ToolkitLogParameters @{ Source = 'RestartPolicy' } } |
+            Should -Throw '*log failure*'
+        Should -Invoke Show-ADTInstallationRestartPrompt -ModuleName RestartPolicy -Times 0
+    }
+
+    It 'does not log a restart launch when no user session is available' {
+        Mock Get-ADTLoggedOnUser -ModuleName RestartPolicy {}
+        $stage = Get-RestartPolicyStage -Policy $script:policy -BootTimeUtc $script:boot -NowUtc $script:boot.AddHours(71.5)
+        Show-RestartPolicyReminder -Policy $script:policy -Stage $stage -ToolkitLogParameters @{ Source = 'RestartPolicy' } |
+            Should -Be 'NoActiveSession'
+        Should -Invoke Write-ADTLogEntry -ModuleName RestartPolicy -Times 0
+        Should -Invoke Show-ADTInstallationRestartPrompt -ModuleName RestartPolicy -Times 0
     }
 
     It 'postpones when no session is active' {
@@ -434,6 +486,14 @@ Describe 'RestartPolicy per-boot acknowledgement state' {
             Should -Be 'Acknowledged'
         Should -Invoke New-ItemProperty -ModuleName RestartPolicy -Times 1 -Exactly -ParameterFilter {
             $LiteralPath -eq 'HKLM:\SOFTWARE\RestartPolicy' -and $Name -eq 'LastStageMinutes' -and $Value -eq 180
+        }
+
+        It 'passes toolkit logging configuration to the selected reminder' {
+            Invoke-RestartPolicyPass -Policy $script:policy -BootTimeUtc $script:boot -NowUtc $script:boot.AddHours(69) `
+                -ToolkitLogParameters @{ Source = 'RestartPolicy' } | Should -Be 'Acknowledged'
+            Should -Invoke Show-RestartPolicyReminder -ModuleName RestartPolicy -Times 1 -Exactly -ParameterFilter {
+                $ToolkitLogParameters.Source -eq 'RestartPolicy'
+            }
         }
         Should -Invoke New-ItemProperty -ModuleName RestartPolicy -Times 1 -Exactly -ParameterFilter {
             $LiteralPath -eq 'HKLM:\SOFTWARE\RestartPolicy' -and $Name -eq 'BootTimeUtc' -and $PropertyType -eq 'String'

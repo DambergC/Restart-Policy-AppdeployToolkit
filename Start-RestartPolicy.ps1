@@ -84,9 +84,13 @@ try {
             # LastBootUpTime also includes sleep/hibernate time and is not reset by Fast Startup.
             $boot = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime
             $bootUtc = [datetimeoffset]($boot.ToUniversalTime())
-            $result = Invoke-RestartPolicyPass @passParameters -BootTimeUtc $bootUtc
+            $result = Invoke-RestartPolicyPass @passParameters -BootTimeUtc $bootUtc -ToolkitLogParameters $logParameters
         }
-        if ($result -ne 'NotDue' -and $result -ne 'NoActiveSession') {
+        if (($Demo -or $DemoRestartPrompt) -and ($result -eq 'NoActiveSession' -or $result -eq 'Timeout')) {
+            Write-ADTLogEntry @logParameters -Message "RestartPolicy demo result: $result." -Severity 2
+        } elseif ($result -eq 'NoActiveSession' -or $result -eq 'Timeout' -or $result -eq 'RestartPromptReturned') {
+            Write-ADTLogEntry @logParameters -Message "RestartPolicy dialog result: $result. The next scheduled run can try again." -Severity 2
+        } elseif ($result -ne 'NotDue') {
             Write-ADTLogEntry @logParameters -Message "RestartPolicy dialog result: $result."
         }
     } catch {
