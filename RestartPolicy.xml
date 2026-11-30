@@ -5,6 +5,7 @@
   <PollSeconds>60</PollSeconds>
   <DialogTimeoutSeconds>120</DialogTimeoutSeconds>
   <UseToolkitRestartPrompt>true</UseToolkitRestartPrompt>
+  <AllowMove>false</AllowMove>
   <Title>Omstart av datorn</Title>
   <AcknowledgeButtonText>Jag har läst</AcknowledgeButtonText>
   <OverdueMessage>Datorn har nått gränsen för omstart. Spara ditt arbete och välj Start &gt; Av/på &gt; Starta om så snart som möjligt. Ingen automatisk omstart görs.</OverdueMessage>

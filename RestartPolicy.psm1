@@ -47,12 +47,14 @@ function Import-RestartPolicy {
         $toolkitPath = Join-Path (Split-Path -Parent $resolvedPath) $toolkitPath
     }
     $restartPromptNode = $root.SelectSingleNode('UseToolkitRestartPrompt')
+    $allowMoveNode = $root.SelectSingleNode('AllowMove')
     [pscustomobject]@{
         ToolkitModulePath = $toolkitPath
         RestartAfterHours = $hours
         PollSeconds = $pollSeconds
         DialogTimeoutSeconds = [int]$root.DialogTimeoutSeconds
         UseToolkitRestartPrompt = ($null -ne $restartPromptNode -and [System.Xml.XmlConvert]::ToBoolean($restartPromptNode.InnerText.Trim()))
+        AllowMove = ($null -ne $allowMoveNode -and [System.Xml.XmlConvert]::ToBoolean($allowMoveNode.InnerText.Trim()))
         Title = $root.Title.Trim()
         AcknowledgeButtonText = $button
         OverdueMessage = $root.OverdueMessage.Trim()
@@ -120,7 +122,8 @@ function Show-RestartPolicyReminder {
     param(
         [Parameter(Mandatory)]$Policy,
         [Parameter(Mandatory)]$Stage,
-        [switch]$Demo
+        [switch]$Demo,
+        [hashtable]$ToolkitLogParameters
     )
 
     if (@(Get-ADTLoggedOnUser -ErrorAction Stop | Where-Object IsActiveUserSession).Count -eq 0) {
@@ -138,6 +141,9 @@ function Show-RestartPolicyReminder {
     $lastReminder = ($Policy.Reminders | Measure-Object -Property MinutesBefore -Minimum).Minimum
     $restartPrompt = $Policy.UseToolkitRestartPrompt -and $Stage.MinutesBefore -le $lastReminder
     if ($restartPrompt -and -not $Demo) {
+        if ($ToolkitLogParameters) {
+            Write-ADTLogEntry @ToolkitLogParameters -Message "Launching toolkit restart prompt for stage $($Stage.MinutesBefore) minutes before deadline; countdown: $($lastReminder * 60) seconds from launch. An automatic restart may occur." -Severity 2 -ErrorAction Stop
+        }
         Show-ADTInstallationRestartPrompt -Title $Policy.Title.Replace('[', ('[' + [char]0x2060)) `
             -Subtitle 'RestartPolicy' -CountdownSeconds ($lastReminder * 60) `
             -CountdownNoHideSeconds 30 -ErrorAction Stop
@@ -156,6 +162,7 @@ function Show-RestartPolicyReminder {
         NoExitOnTimeout = $true
         ErrorAction = 'Stop'
     }
+    if ($Policy.AllowMove) { $parameters.AllowMove = $true }
     if ($Demo) {
         $parameters.Subtitle = 'RestartPolicy - DEMO'
         $parameters.Message = "DEMO: Ingen omstart sker och ingen kvittering sparas.`n`n$($parameters.Message)"
@@ -375,7 +382,8 @@ function Invoke-RestartPolicyPass {
         [Parameter(Mandatory)]$Policy,
         [Parameter(Mandatory)][datetimeoffset]$BootTimeUtc,
         [datetimeoffset]$NowUtc = [datetimeoffset]::UtcNow,
-        [string]$LogPath
+        [string]$LogPath,
+        [hashtable]$ToolkitLogParameters
     )
 
     $statePath = 'HKLM:\SOFTWARE\RestartPolicy'
@@ -447,7 +455,9 @@ function Invoke-RestartPolicyPass {
     }
     if ($null -eq $stage) { return 'NotDue' }
 
-    $result = Show-RestartPolicyReminder -Policy $Policy -Stage $stage
+    $reminderParameters = @{ Policy = $Policy; Stage = $stage }
+    if ($ToolkitLogParameters) { $reminderParameters.ToolkitLogParameters = $ToolkitLogParameters }
+    $result = Show-RestartPolicyReminder @reminderParameters
     if ($result -eq 'Acknowledged') {
         $null = New-Item -Path $statePath -Force -ErrorAction Stop
         # Write the watermark first: a partial update must never acknowledge a new boot.

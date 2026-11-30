@@ -1,33 +1,35 @@
-# RestartPolicy för Windows 11
+# RestartPolicy for Windows 11
 
-Fristående påminnelser om omstart, baserade på datorns senaste Windows-start. Enda gemensamma beroendet med MessengerTool är **PSAppDeployToolkit 4.1.8**. Ingen SQL, AD, MessengerTool-konfiguration eller MessengerTool-modul används. Inga befintliga klienter eller aktiviteter ändras.
+English | [Svenska](README.sv.md)
 
-**Standardkonfigurationen kan starta om datorn automatiskt.** Vid sista varningen visas toolkitets omstartsdialog med nedräkning. Sätt `UseToolkitRestartPrompt` till `false` för enbart kvitteringsdialoger utan automatisk omstart.
+Standalone restart reminders based on the last Windows boot, using the locally packaged **PSAppDeployToolkit 4.1.8**. No SQL, Active Directory, MessengerTool configuration or MessengerTool module is required.
 
-## Standardbeteende
+**The example configuration can restart the computer automatically.** Set `UseToolkitRestartPrompt` to `false` for acknowledgement-only reminders without an automatic restart. Pilot the policy before deployment.
 
-| Tid sedan Windows-start | Meddelande |
+## Default behavior
+
+| Time since Windows boot | Action |
 | --- | --- |
-| 66 timmar | Högst 6 timmar kvar till omstartsgränsen |
-| 69 timmar | Högst 3 timmar kvar |
-| 71 timmar 30 minuter | Omstartsdialog med 30 minuters nedräkning |
-| 72 timmar eller mer | Samma omstartsdialog om den inte redan visats |
+| 66 hours | Reminder: at most 6 hours until the deadline |
+| 69 hours | Reminder: at most 3 hours left |
+| 71 hours 30 minutes | Toolkit restart dialog with a 30-minute countdown |
+| 72 hours or later | Same restart dialog if not already shown |
 
-Tiden räknas från `Win32_OperatingSystem.LastBootUpTime`, inklusive vila och viloläge, inte från inloggningen eller skriptstarten. Windows Snabbstart kan bevara starttiden vid avstängning/påslagning; välj **Starta om** för att återställa tiden.
+Time comes from `Win32_OperatingSystem.LastBootUpTime`, including sleep and hibernation, not login or script startup. Windows Fast Startup can preserve the boot time across shutdown and power-on; choose **Restart** to reset it.
 
-Varje skriptkörning gör en kontroll och avslutas därefter; den schemalagda aktiviteten startar en ny kontroll som standard varje minut. En varning visas vid nästa kontroll efter tröskeln, inte garanterat exakt på sekunden. Om datorn vaknar eller användaren loggar in sent visas **endast det mest aktuella steget**, inte en kö av gamla varningar. Utan aktiv användarsession avslutas kontrollen och nästa schemalagda körning försöker igen.
+Each process checks once and exits. The scheduled task starts a new check every minute by default; reminders appear on the next check, not necessarily at the exact threshold. After sleep or a late login only the most urgent due stage is shown. If no active user session is available, the next scheduled run can try again.
 
-Vanliga dialoger kvitteras högst en gång per steg **per dator och Windows-start**, i `HKLM:\SOFTWARE\RestartPolicy`. Kvitteringar gäller därmed även vid användarbyte och omstart av skriptet. En riktig omstart återställer policyn automatiskt. Kvittering av en varning skjuter inte upp nästa steg eller omstartsgränsen. Om omstartsdialogen är avstängd visas inga fler meddelanden efter kvitterad slutuppmaning förrän nästa Windows-start.
+Ordinary reminders are acknowledged at most once per stage **per computer and Windows boot**, in `HKLM:\SOFTWARE\RestartPolicy`. This state is shared across users and processes and resets after a real reboot. Acknowledgement does not postpone the next stage or deadline. With the restart prompt disabled, no more reminders appear after the final reminder is acknowledged until the next boot.
 
-En vanlig dialog stängs efter `DialogTimeoutSeconds` om den inte kvitteras. Timeout räknas **inte** som kvittering: nästa schemalagda körning försöker igen, eller visar nästa steg om dess tröskel har passerats. En körning väntar medan toolkitets dialog är öppen; särskilt omstartsdialogen kan vara öppen tills datorn startas om. Inga parallella körningar startas under tiden.
+Ordinary dialogs close after `DialogTimeoutSeconds`; a timeout is not an acknowledgement and the next run retries or selects a more urgent stage. A process waits while a dialog is open, potentially until reboot for the restart dialog. Concurrent runs are prevented.
 
-## Krav och installation
+## Requirements and installation
 
-- Windows 11, 64-bitars Windows PowerShell 5.1, samt lokal administratör vid installation.
-- Hela denna mapp inklusive XSD-filen och en lokalt paketerad, oförändrad PSAppDeployToolkit **4.1.8**. Ingen hämtning sker vid körning.
-- Den schemalagda aktiviteten körs som **SYSTEM**. Manuell körning av `Start-RestartPolicy.ps1` kan även göras från en förhöjd administratörssession för test. En vanlig icke-eleverad användare nekas eftersom kvittenser delas i HKLM. Toolkitets `Get-ADTLoggedOnUser`, `Initialize-ADTModule`, `Get-ADTEnvironmentTable`, `Show-ADTInstallationPrompt` och `Show-ADTInstallationRestartPrompt` hanterar dialogerna. Ingen egen toast-/UI-motor eller användarprocessstart implementeras.
+- Windows 11, 64-bit Windows PowerShell 5.1 and local administrator rights for installation.
+- The entire repository folder, including the XSD and the unmodified, locally packaged PSAppDeployToolkit **4.1.8**. No download occurs at runtime.
+- The task runs as **SYSTEM**. Manual tests can also run from an elevated administrator session; standard users are rejected because state is shared in HKLM.
 
-Exempel på placering (toolkitets övriga filer och underkataloger måste också finnas):
+Example layout (the toolkit's other files and subdirectories are also required):
 
 ```text
 C:\Program Files\AppDeployToolkit-MessengerTool\
@@ -37,74 +39,71 @@ C:\Program Files\AppDeployToolkit-MessengerTool\
     RestartPolicy.psm1
     RestartPolicy.xml
     RestartPolicy.xsd
-  Dependencies\
-    PSAppDeployToolkit\
-      4.1.8\
-        PSAppDeployToolkit.psd1
-        ...
+    Dependencies\
+      PSAppDeployToolkit\
+        4.1.8\
+          PSAppDeployToolkit.psd1
+          ...
 ```
 
-Mappen kan också distribueras helt separat från MessengerTool; ange då den lokala toolkit-sökvägen i XML. Skydda **kod, XML, XSD och hela toolkit-katalogen** med fil-ACL: endast SYSTEM och administratörer får ändra dem, vanliga användare endast läsa/köra. Använd inte en användarskrivbar sökväg för något som SYSTEM laddar. Standard-ACL under Program Files är en lämplig utgångspunkt. Lämna HKLM-nyckeln skrivskyddad för vanliga användare.
+The folder can also be deployed independently; configure the local toolkit path in XML. Protect **code, XML, XSD and the entire toolkit directory** with file ACLs: only SYSTEM and administrators should be able to modify them; ordinary users should only read/execute. Never load SYSTEM code from a user-writable path. Default Program Files ACLs are a suitable starting point. Keep the HKLM key non-writable by ordinary users.
 
-Anpassa XML-filen och kör sedan i **förhöjd, 64-bitars Windows PowerShell**:
+Edit the XML, then run in **elevated 64-bit Windows PowerShell**:
 
 ```powershell
 $root = 'C:\Program Files\AppDeployToolkit-MessengerTool\RestartPolicy'
 & "$root\Register-RestartPolicyTask.ps1" -ConfigPath "$root\RestartPolicy.xml"
 ```
 
-Registreringen skapar/ersätter endast aktiviteten `RestartPolicy` och startar den direkt. Den körs som SYSTEM vid datorstart, inloggning och därefter enligt ett dagligt upprepat schema, även på batteri, utan tidsgräns. Schemalagda parallella instanser ignoreras. Aktivitetsschemaläggaren försöker starta om processen tre gånger med en minuts mellanrum vid fel. Kvarstående fel måste åtgärdas av administratör; ingen annan omstartsmekanism tar över. Registrera aktiviteten på nytt efter uppgradering eller ändring av `PollSeconds`, så att schemat uppdateras.
+Registration creates or replaces only the `RestartPolicy` task and starts it immediately. It runs as SYSTEM at startup, at logon and on a daily repeating schedule, including on battery and without an execution time limit. Concurrent scheduled instances are ignored. Task Scheduler retries failures three times at one-minute intervals; persistent errors require administrator intervention. Re-register after upgrading or changing `PollSeconds`. Use `-WhatIf` to preview registration or `-TaskName` for a different name. Multiple policy instances on one computer are not supported.
 
-Förhandsgranska registreringen med `-WhatIf`. Befintlig aktivitet med samma namn ersätts vid vanlig registrering; välj `-TaskName` om ett annat namn behövs. Flera parallella policyinstanser på samma dator stöds inte.
+## XML settings
 
-## XML-inställningar
+`RestartPolicy.xml` is validated against `RestartPolicy.xsd` at process startup. Invalid settings terminate the process; DTDs and external entities are prohibited. Keep the element order from the example.
 
-`RestartPolicy.xml` läses och valideras mot `RestartPolicy.xsd` **vid processstart**. Ogiltig XML eller ogiltiga värden stoppar start med fel. DTD och externa entiteter tillåts inte. Behåll elementens ordning enligt exempelfilen.
-
-| Inställning | Betydelse |
+| Setting | Meaning |
 | --- | --- |
-| `ToolkitModulePath` | Sökväg till toolkitets manifest. Relativ sökväg räknas från XML-filens katalog, inte aktuell arbetskatalog. |
-| `RestartAfterHours` | Positivt heltal, 1–8760 timmar från Windows-start; standard 72. |
-| `PollSeconds` | Schemalagt kontrollintervall, hela minuter mellan 60 och 3600 sekunder; standard 60. Äldre konfigurationer med exempelvis 30 måste ändras före uppgradering. |
-| `DialogTimeoutSeconds` | Dialogens timeout, heltal 10–300 sekunder; standard 120. Får inte överstiga toolkitets `UI.DefaultTimeout`. |
-| `UseToolkitRestartPrompt` | `true` aktiverar toolkitets omstartsdialog för sista varningen och efter tidsgränsen (standard i exempelfilen). `false` eller utelämnat använder vanliga kvitteringsdialoger. |
-| `Title` | Dialogrubrik. |
-| `AcknowledgeButtonText` | Kvitteringsknapp, 1–200 tecken. `Timeout` är reserverat av toolkit. |
-| `OverdueMessage` | Text när omstartsgränsen har nåtts. |
-| `Reminders/Reminder` | En eller flera varningar. Texten är meddelandet; attributet `MinutesBefore` är antalet minuter **före** gränsen. |
+| `ToolkitModulePath` | Toolkit manifest; relative paths are resolved against the XML directory. |
+| `RestartAfterHours` | Whole hours from boot, 1–8760; default 72. |
+| `PollSeconds` | Whole-minute scheduled interval, 60–3600 seconds; default 60. Re-register after changing it. |
+| `DialogTimeoutSeconds` | Ordinary dialog timeout, 10–300 seconds; default 120. Must not exceed toolkit `UI.DefaultTimeout`. |
+| `UseToolkitRestartPrompt` | `true` enables the toolkit restart dialog for the final reminder and overdue stage. `false` or omitted uses acknowledgement dialogs. |
+| `AllowMove` | `true` allows moving ordinary reminders using toolkit `AllowMove`. Default is `false`, including when omitted in older XML. Does not affect the restart dialog. |
+| `Title` | Dialog title. |
+| `AcknowledgeButtonText` | Button text, 1–200 characters; `Timeout` is reserved. |
+| `OverdueMessage` | Text for the overdue ordinary reminder. |
+| `Reminders/Reminder` | One or more reminder texts with a `MinutesBefore` attribute. |
 
-`MinutesBefore` ska vara unika positiva heltal, högst 1440 (sista dygnet) och mindre än `RestartAfterHours × 60`. XML-ordningen på varningarna saknar betydelse. Standardvärdena är **360, 180 och 30**. Ange inte 66/69/71,5 här: dessa är förfluten tid i timmar, inte återstående minuter.
+`MinutesBefore` values must be unique positive integers, no greater than 1440 and less than `RestartAfterHours × 60`. XML ordering does not matter. Defaults are **360, 180 and 30**, meaning minutes remaining, not hours elapsed.
 
-Med `UseToolkitRestartPrompt` satt till `true` används `Show-ADTInstallationRestartPrompt` från den varning som har lägst `MinutesBefore`, även om gränsen redan passerats innan dialogen kan visas. **Datorn kan startas om automatiskt när nedräkningen löper ut**, så användaren måste spara sitt arbete. Nedräkningen är hela detta antal minuter från dialogens start (30 minuter med standardvärdena), inte återstående tid till gränsen; vid sen inloggning eller vila kan omstarten därför ske efter gränsen. De sista 30 sekunderna kan dialogen inte döljas. Toolkitets egna lokaliserade texter används, inte `Reminder`, `OverdueMessage`, `AcknowledgeButtonText` eller `DialogTimeoutSeconds`.
+With the restart prompt enabled, `Show-ADTInstallationRestartPrompt` is used from the smallest `MinutesBefore` threshold, even if the deadline has already passed. **The computer can restart automatically when the countdown ends.** The countdown is the full smallest reminder interval from dialog launch, not the remaining time until the deadline. The final 30 seconds cannot be hidden. Toolkit-localized text is used instead of `Reminder`, `OverdueMessage`, `AcknowledgeButtonText` or `DialogTimeoutSeconds`.
 
-Skriptet avslutas om ingen aktiv session finns vid kontrollen. Toolkitet kan dock starta om utan dialog om sessionen försvinner mellan kontrollen och toolkitets egen sessionskontroll. Omstartsdialogen returnerar ingen kvittens till skriptet; den markeras därför inte som kvitterad, och om den återvänder utan att datorn startats om försöker nästa schemalagda körning igen.
+The script exits if there is no active session during its check. However, the toolkit can restart silently if the session disappears between that check and its own session check. The restart dialog returns no acknowledgement; if it returns without a restart, the next scheduled run retries.
 
-Texterna i vanliga dialoger kan innehålla `{DeadlineLocal}`, som ersätts med den verkliga tidsgränsen i lokal tid (`yyyy-MM-dd HH:mm`). Ingen PowerShell-kod utvärderas från XML och meddelandenas toolkit-markup neutraliseras. XML-specialtecken måste skrivas som till exempel `&amp;` och `&lt;`. Spara XML som UTF-8 så att svenska tecken bevaras även i Windows PowerShell 5.1.
+Ordinary dialog text can contain `{DeadlineLocal}`, replaced with the deadline in local time (`yyyy-MM-dd HH:mm`). XML is not evaluated as PowerShell and toolkit markup in messages is neutralized. Escape XML special characters (for example `&amp;` and `&lt;`) and save as UTF-8.
 
-Efter XML-ändring:
+After changing XML:
 
 ```powershell
 Stop-ScheduledTask -TaskName 'RestartPolicy'
 & "$root\Register-RestartPolicyTask.ps1" -ConfigPath "$root\RestartPolicy.xml"
 ```
 
-Kvitteringar sparas över processomstarter. Ändringar av policy/tider återvisar inte redan kvitterade eller mindre brådskande steg under samma Windows-start. Vid avsiktlig återställning för ett pilottest: stoppa aktiviteten, ta bort **endast** `HKLM:\SOFTWARE\RestartPolicy` som administratör och starta aktiviteten igen.
+Acknowledgements persist across process restarts. Changing policy or times does not redisplay acknowledged or less urgent stages during the same boot. To reset deliberately for a pilot, stop the task, remove **only** `HKLM:\SOFTWARE\RestartPolicy` as administrator, then start the task.
 
-## Loggar, kontroll och test
+## Logs and troubleshooting
 
-Dialogresultat och körfel loggas via `Write-ADTLogEntry` med källan `RestartPolicy` i filen `RestartPolicy.log` under toolkitets `Toolkit.LogPath` (standard `C:\Windows\Logs\Software`). Loggfil och loggformat anges uttryckligen eftersom ingen installationssession öppnas. Fel före logginitiering skrivs som terminerande PowerShell-fel och ger misslyckad aktivitet. Skriptet stoppar vid körfel i stället för att markera varningen som kvitterad.
+`Write-ADTLogEntry` writes to `RestartPolicy.log` in toolkit `Toolkit.LogPath` (default `C:\Windows\Logs\Software`), using toolkit `LogStyle` and source `RestartPolicy`. A warning is logged before launching a real restart dialog, including the selected stage and countdown; logging must succeed before the dialog is launched. Missing active sessions, timeouts and returned restart prompts are warnings because a later run can retry. A check with nothing due does not log a result. Errors before logging is initialized are terminating PowerShell errors and fail the task.
 
-För extra diagnostik, ange `-Log` vid manuell körning av `Start-RestartPolicy.ps1` eller vid registrering av aktiviteten:
+For detailed decision diagnostics, add `-Log` to a manual run or task registration:
 
 ```powershell
 & "$root\Register-RestartPolicyTask.ps1" -ConfigPath "$root\RestartPolicy.xml" -Log
 ```
 
-Detta lägger till tidsstämplade rader i `RestartPolicy-diagnostic.log` i samma katalog som skriptet. Varje kontroll visar kontrolltid, senaste Windows-start, förfluten tid, `RestartAfterHours`, återstående minuter (negativt efter gränsen), omstartsgränsen och kontrollintervallet. Kvitteringsstatus visar om sparad status gäller denna Windows-start eller ignoreras efter en annan start.
+This appends timestamped lines to `RestartPolicy-diagnostic.log` beside the script. It records boot and evaluation times, uptime, deadline, remaining time, acknowledgement state, every configured stage and its eligibility/status, selected dialog, countdown and result. `Restart decision` is calculated before the session check; it does not mean a restart has already happened. Times include local UTC offsets. The file grows on every check and needs your normal retention procedure. SYSTEM or the administrator needs write access to the directory; do not make it writable by ordinary users. Log errors stop the run. Without `-Log`, this diagnostic file is not written.
 
-**Alla konfigurerade varningssteg samt gränsen (0 minuter)** loggas i tidsordning med beräknad tid, om tröskeln passerats, om kvitteringar tillåter steget och dess status: `NotReached` (inte dags), `Selected` (valt nu), `AcknowledgedOrSuperseded` (kvitterat eller äldre än ett kvitterat steg) eller `SupersededByMoreUrgentStage` (ett senare steg väljs vid exempelvis sen inloggning). `Restart decision` skiljer mellan att tidsgränsen har nåtts och att en dialog faktiskt valts: `None`, `Reminder` eller `RestartPrompt`. För omstartsdialogen loggas även nedräkningens längd och att den räknas från dialogstart, inte från omstartsgränsen. Detta är beslutet före sessionskontrollen, inte ett besked om att datorn redan har startats om.
-
-Om inget steg valts anges nästa möjliga påminnelse eller att slutpåminnelsen redan kvitterats. Resultat som saknad aktiv session och timeout loggas också. Tider anges i lokal tid med UTC-offset. Loggen växer vid varje kontroll och måste vid behov rensas enligt er rutin. SYSTEM eller administratören som kör skriptet behöver skrivrättighet i katalogen; behåll skyddet mot skrivning för vanliga användare. Loggfel stoppar körningen. Fel före diagnostikloggens initiering visas som terminerande PowerShell-fel. Utan `-Log` skapas ingen diagnostiklogg och den ordinarie toolkit-loggen påverkas inte.
+The packaged toolkit's `Config/config.psd1` describes options such as `UI.DialogStyle`, `UI.DefaultTimeout`, `Assets`, `Toolkit.LogStyle` and `Toolkit.LogPath` for further investigation. The packaged directory is signed and should not be edited. Follow toolkit documentation for separately managed future customization, and pilot any changes to restart or session behavior.
 
 ```powershell
 Get-ScheduledTask -TaskName 'RestartPolicy'
@@ -112,59 +111,49 @@ Get-ScheduledTaskInfo -TaskName 'RestartPolicy'
 Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\RestartPolicy' -ErrorAction SilentlyContinue
 ```
 
-För en manuell kontroll kan `Start-RestartPolicy.ps1 -ConfigPath <sökväg>` användas i en separat SYSTEM-process eller i en förhöjd administratörssession. Stoppa den ordinarie aktiviteten först. Kör sedan exempelvis följande från förhöjd, 64-bitars PowerShell:
+For a manual policy check, first stop the task and run the script in a separate SYSTEM process or elevated administrator session:
 
 ```powershell
-$root = 'C:\Program Files\AppDeployToolkit-MessengerTool\RestartPolicy'
 Stop-ScheduledTask -TaskName 'RestartPolicy' -ErrorAction SilentlyContinue
-& (Join-Path $root 'Start-RestartPolicy.ps1') `
-  -ConfigPath (Join-Path $root 'RestartPolicy.xml')
+& "$root\Start-RestartPolicy.ps1" -ConfigPath "$root\RestartPolicy.xml"
 ```
 
-Administratörsläget använder samma HKLM-status och samma toolkit-sessionbrygga som SYSTEM-läget; en aktiv användarsession krävs fortfarande för att visa dialogen. Körningen visar bara en påminnelse om aktuell starttid passerat en konfigurerad tröskel.
+Administrator mode uses the same HKLM state and toolkit session bridge as SYSTEM. An active user session is still needed for a dialog.
 
-### Visa dialoger manuellt i demoläge
+### Safe dialog previews
 
-Stoppa den schemalagda aktiviteten först och kör från **förhöjd, 64-bitars PowerShell**, med en aktiv användarsession:
+Stop the scheduled task first and use **elevated 64-bit PowerShell** with an active user session:
 
 ```powershell
-$root = 'E:\Restart'
 Stop-ScheduledTask -TaskName 'RestartPolicy'
-# Visa den första konfigurerade varningen, oavsett verklig starttid.
 & "$root\Start-RestartPolicy.ps1" -ConfigPath "$root\RestartPolicy.xml" -Demo -Log
-# Visa ett specifikt konfigurerat steg; 0 visar OverdueMessage.
 & "$root\Start-RestartPolicy.ps1" -ConfigPath "$root\RestartPolicy.xml" -Demo -DemoMinutesBefore 30 -Log
 & "$root\Start-RestartPolicy.ps1" -ConfigPath "$root\RestartPolicy.xml" -Demo -DemoMinutesBefore 0 -Log
-# Visa en statisk bild av toolkitets riktiga omstartsdialog.
 & "$root\Start-RestartPolicy.ps1" -ConfigPath "$root\RestartPolicy.xml" -DemoRestartPrompt -Log
 ```
 
-`-Demo` och `-DemoRestartPrompt` kan inte kombineras och stöds inte som SYSTEM eller via registreringsskriptet. `-DemoMinutesBefore` kräver `-Demo` och ska motsvara ett konfigurerat `MinutesBefore` eller vara 0. Utan stegval visas varningen med högst `MinutesBefore`. XML och toolkit valideras som vanligt; demoläget använder syntetiska tider för meddelandet men **läser inte datorns starttid eller kvitteringar och sparar ingen kvittering**. Den vanliga varningsdemon använder XML-texten även för sista steget när `UseToolkitRestartPrompt` är `true`.
+`-Demo` and `-DemoRestartPrompt` are mutually exclusive and cannot run as SYSTEM or through the registration script. `-DemoMinutesBefore` requires `-Demo` and must match a configured stage or be 0 for the overdue message. The default is the earliest configured reminder. Demos validate XML and the toolkit but do not read real boot/acknowledgement state or save acknowledgements. The ordinary demo uses XML text even for the final stage.
 
-**Ingen demo startar om datorn.** `-DemoRestartPrompt` renderar en **statisk bild av den lokalt paketerade omstartsdialogen**, med konfigurerad titel, toolkitets språk, grafik, dialogstil (`Fluent` eller `Classic`) och nedräkningens startvärde. Bilden visas i ett separat, tydligt DEMO-märkt fönster. Knapparna i bilden är inte interaktiva och nedräkningen är inte aktiv; endast förhandsvisningens `Stäng demo`-knapp fungerar.
+**Neither demo restarts the computer.** The restart preview is a static image of the packaged toolkit's dialog, with configured title, toolkit language, assets, dialog style and initial countdown. Its original buttons are not interactive and the countdown is inactive; only the preview's close button works. The original dialog's dormant timer is disposed before rendering, and its controls are not shown. The preview uses version-locked internal 4.1.8 constructors because there is no public preview API; errors terminate the demo without falling back to an active restart dialog. It requires STA; start `powershell.exe -STA` as administrator if needed. Diagnostic demo entries are marked `DEMO`.
 
-Den riktiga dialogen visas aldrig: dess inaktiva timer avvecklas före rendering, kontrollträdet omvandlas till en oföränderlig bild och originaldialogen stängs/avvecklas innan bildfönstret visas. Ingen tyst omstartsväg i `Show-ADTInstallationRestartPrompt` anropas. Eftersom toolkitet inte har ett offentligt API för detta används dess interna, versionslåsta **4.1.8**-konstruktorer endast för bildrenderingen; toolkitets filer ändras inte. API-/renderingsfel stoppar demon med fel, utan att falla tillbaka till en aktiv omstartsdialog.
+Restart the task with `Start-ScheduledTask -TaskName 'RestartPolicy'` afterward. **The real policy applies again**, including any automatic restart.
 
-Omstartsförhandsvisningen körs på den manuella PowerShell-sessionens skrivbord och kräver **STA**. Starta vid behov `powershell.exe -STA` eller `pwsh.exe -STA` som administratör. XML behöver inte ändras för att välja demo. `-Log` märker demohändelser separat som `DEMO`, och timeout, saknad session och fel rapporteras som vanligt.
-
-Starta aktiviteten igen med `Start-ScheduledTask -TaskName 'RestartPolicy'` när demon är klar. **Då gäller den verkliga policyn igen**, inklusive eventuell automatisk omstart om `UseToolkitRestartPrompt` är `true`.
-
-Kör de isolerade Pester 5-testerna manuellt från repots rot:
+Run isolated Pester 5 tests from the repository root:
 
 ```powershell
-Invoke-Pester -Path .\RestartPolicy\RestartPolicy.Tests.ps1 -CI
-Invoke-ScriptAnalyzer -Path .\RestartPolicy -Recurse -Severity Error
+Invoke-Pester -Path .\RestartPolicy.Tests.ps1 -CI
+Invoke-ScriptAnalyzer -Path . -Recurse -Severity Error
 ```
 
-Testerna simulerar klocka, register och toolkit för att täcka exakta tidsgränser, XML-fel, sena inloggningar, kvitteringar och sessionsbryggan. Windows-tester renderar dessutom bilder från båda de paketerade omstartsdialogstilarna utan att visa originaldialogen. Testerna ändrar inte datorns starttid eller dess riktiga HKLM-status och körs även i repots CI. Verifiera dessutom på en Windows 11-pilot: båda demostilarnas utseende och stängning/timeout, interaktiv dialog från SYSTEM, ingen inloggad användare, användarbyte, vila, processomstart och riktig Windows-omstart. Detta kan inte ersättas av mockade tester.
+Tests mock the clock, registry and toolkit; Windows tests also render both packaged restart-dialog styles without showing the originals. They do not change the actual boot time or HKLM state. Also verify on a Windows 11 pilot: both preview styles and closing/timeouts, interactive SYSTEM dialogs, no logged-in user, user switching, sleep, process restart and a real Windows restart. Mocked tests cannot replace this.
 
-## Avinstallation
+## Uninstall
 
 ```powershell
 Stop-ScheduledTask -TaskName 'RestartPolicy'
 Unregister-ScheduledTask -TaskName 'RestartPolicy' -Confirm:$false
-# Valfritt: ta bort endast policyns kvitteringar.
+# Optional: remove only this policy's acknowledgements.
 Remove-Item -LiteralPath 'HKLM:\SOFTWARE\RestartPolicy' -Recurse -Force
 ```
 
-Ta därefter bort den separat distribuerade `RestartPolicy`-mappen enligt er distributionsrutin. Ta **inte** bort den delade toolkit-katalogen om MessengerTool fortfarande använder den.
+Remove the deployed RestartPolicy folder according to your distribution procedure. Do **not** remove a shared toolkit directory still used by MessengerTool.
