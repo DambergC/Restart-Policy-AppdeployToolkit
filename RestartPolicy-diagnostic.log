@@ -1,0 +1,6 @@
+﻿[2026-11-28 16:32:23 +01:00] RestartPolicy started.
+[2026-11-28 16:32:23 +01:00] DEMO: Reminder, stage 360 minutes before deadline. Synthetic timing; real boot and acknowledgement state are not read or changed. No restart will be requested.
+[2026-11-28 16:32:35 +01:00] DEMO result: DemoClosed.
+[2026-11-28 17:09:16 +01:00] RestartPolicy started.
+[2026-11-28 17:09:16 +01:00] DEMO: Reminder, stage 360 minutes before deadline. Synthetic timing; real boot and acknowledgement state are not read or changed. No restart will be requested.
+[2026-11-28 17:09:32 +01:00] DEMO result: DemoClosed.
